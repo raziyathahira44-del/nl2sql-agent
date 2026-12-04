@@ -15,7 +15,7 @@ MAX_ROWS = int(os.getenv("MAX_ROWS", "200"))               # LIMIT added when th
 QUERY_TIMEOUT_MS = int(os.getenv("QUERY_TIMEOUT_MS", "5000"))
 MAX_ATTEMPTS = int(os.getenv("MAX_ATTEMPTS", "2"))         # 1 try + 1 self-correction
 LLM_TIMEOUT = float(os.getenv("LLM_TIMEOUT", "120"))       # seconds per model call
-LLM_MAX_TOKENS = int(os.getenv("LLM_MAX_TOKENS", "512"))   # caps runaway generations; a SQL answer needs ~150
+LLM_MAX_TOKENS = int(os.getenv("LLM_MAX_TOKENS", "400"))   # caps runaway generations; a SQL answer needs ~150
 
 # "Today" for relative dates ("last quarter", "this year") = latest date in the data,
 # because a sample dataset does not move with the real calendar.

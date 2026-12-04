@@ -1,4 +1,5 @@
 """Question -> SQL (Ollama, structured JSON) -> validate -> execute -> self-correct once on error."""
+import json
 import re
 import time
 from functools import lru_cache
@@ -12,7 +13,7 @@ import db
 
 class SQLDraft(BaseModel):
     can_answer: bool = Field(description="false if the question cannot be answered with a read-only query on this schema")
-    sql: str = Field(description="One MySQL SELECT statement, or empty if can_answer is false")
+    sql: str = Field(description="Exactly one MySQL SELECT statement without a semicolon, or empty if can_answer is false")
     explanation: str = Field(description="One sentence on what the query does, or why it cannot answer")
 
 
@@ -22,6 +23,8 @@ Schema:
 {schema}
 
 Rules:
+- The "sql" value is exactly ONE statement, written once, with no semicolon. Do not add
+  alternative versions of the query.
 - Only SELECT (or WITH ... SELECT). Never modify data. If the user asks to change, delete or
   create anything, set can_answer=false.
 - Use only tables and columns from the schema. Use explicit JOINs.
@@ -78,7 +81,33 @@ def _ask_llm(messages: list[dict]) -> SQLDraft:
         # keep emitting whitespace and never finish.
         options={"temperature": 0, "num_predict": config.LLM_MAX_TOKENS},
     )
-    return SQLDraft.model_validate_json(response.message.content)
+    content = response.message.content
+    try:
+        return SQLDraft.model_validate_json(content)
+    except ValueError:
+        salvaged = _salvage(content)
+        if salvaged is None:
+            raise
+        return salvaged
+
+
+_SQL_FIELD = re.compile(r'"sql"\s*:\s*"((?:[^"\\]|\\.)*?);')
+
+
+def _salvage(content: str) -> SQLDraft | None:
+    """Recover the first statement when the model keeps writing more queries and its JSON is
+    cut off at the token limit (seen with qwen2.5:7b: "SELECT ...; SELECT ...; SELECT ...")."""
+    if not re.search(r'"can_answer"\s*:\s*true', content):
+        return None
+    match = _SQL_FIELD.search(content)
+    if not match:
+        return None
+    try:
+        sql = json.loads(f'"{match.group(1)}"')   # undo JSON escapes such as \" and \n
+    except ValueError:
+        return None
+    return SQLDraft(can_answer=True, sql=sql,
+                    explanation="Recovered the first query from an incomplete model reply.")
 
 
 def ask(question: str) -> dict:
