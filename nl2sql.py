@@ -63,12 +63,20 @@ def _context() -> tuple[str, str]:
     return db.describe_schema(), db.reference_date()
 
 
+@lru_cache(maxsize=1)
+def _client() -> "ollama.Client":
+    # Host comes from OLLAMA_HOST; the timeout stops one stuck call from blocking the app.
+    return ollama.Client(timeout=config.LLM_TIMEOUT)
+
+
 def _ask_llm(messages: list[dict]) -> SQLDraft:
-    response = ollama.chat(
+    response = _client().chat(
         model=config.LLM_MODEL,
         messages=messages,
-        format=SQLDraft.model_json_schema(),   # structured output: always valid JSON
-        options={"temperature": 0},
+        format=SQLDraft.model_json_schema(),   # structured output
+        # num_predict caps the answer length: with a JSON schema some models occasionally
+        # keep emitting whitespace and never finish.
+        options={"temperature": 0, "num_predict": config.LLM_MAX_TOKENS},
     )
     return SQLDraft.model_validate_json(response.message.content)
 
@@ -85,7 +93,11 @@ def ask(question: str) -> dict:
 
     for attempt in range(1, config.MAX_ATTEMPTS + 1):
         result["attempts"] = attempt
-        draft = _ask_llm(messages)
+        try:
+            draft = _ask_llm(messages)
+        except Exception as e:   # timeout, Ollama unreachable, or output that isn't valid JSON
+            result["error"] = f"The language model did not return a usable answer ({type(e).__name__}). Try again or rephrase."
+            break
         result["explanation"] = draft.explanation
         if not draft.can_answer:
             result.update(refused=True, error="The question can't be answered with a read-only query.")

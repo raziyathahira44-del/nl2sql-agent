@@ -94,3 +94,19 @@ def test_gives_up_after_max_attempts(fake_env):
     assert result["attempts"] == 2
     assert "bad b" in result["error"]
     assert len(calls["db"]) == 2
+
+
+def test_llm_failure_returns_clear_error_instead_of_crashing(fake_env, monkeypatch):
+    calls, _, _ = fake_env
+
+    def broken_llm(messages):
+        raise TimeoutError("model took too long")
+
+    monkeypatch.setattr(nl2sql, "_ask_llm", broken_llm)
+
+    result = nl2sql.ask("Top 5 products by revenue")
+
+    assert "did not return a usable answer" in result["error"]
+    assert "TimeoutError" in result["error"]
+    assert result["sql"] is None
+    assert calls["db"] == []
