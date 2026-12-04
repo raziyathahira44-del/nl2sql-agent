@@ -1,5 +1,7 @@
 # Natural Language to SQL Agent with Auto-Visualization
 
+[![tests](https://github.com/raziyathahira44-del/nl2sql-agent/actions/workflows/tests.yml/badge.svg)](https://github.com/raziyathahira44-del/nl2sql-agent/actions/workflows/tests.yml)
+
 Ask business questions in plain English ("Revenue by category last quarter") and get the generated **MySQL query**, the **result table** and an **automatic chart**. Runs locally with Ollama. The database is accessed only through a **SELECT-only MySQL user**, so generated queries cannot modify data.
 
 > Replace this line with a screenshot or GIF of the UI.
@@ -82,7 +84,17 @@ A question counts as correct when the agent's query returns the **same rows** as
 
 Switch models with `export LLM_MODEL=llama3.2` (Option B) or `LLM_MODEL=llama3.2 docker compose up` (Option A).
 
+## Tests
+Unit tests cover the SQL safety validator (blocked statements and keywords, auto `LIMIT`), the self-correction loop (retry once on a MySQL error, never retry a safety block) and the automatic chart choice. The LLM and database are replaced by fakes, so the tests run in under a second without Ollama or MySQL. They run on every push via GitHub Actions.
+```bash
+pip install pytest pydantic pandas
+pytest -v
+```
+
 ## Limitations
 - Some questions are genuinely ambiguous (e.g. "monthly revenue" as `2026-01` vs month number `1`), so read each failure before calling it a model error.
 - The keyword blocklist can reject a valid query that mentions a word like `update` inside a string; the read-only user is the real guarantee.
 - A single generated query per question; no multi-step analysis.
+
+## License
+MIT — see [LICENSE](LICENSE).
