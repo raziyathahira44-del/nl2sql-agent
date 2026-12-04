@@ -41,7 +41,7 @@ Tables: `customers`, `products`, `orders` (status: delivered / shipped / cancell
 
 Prerequisites: [Docker Desktop](https://www.docker.com/products/docker-desktop/), Ollama running, and the model pulled:
 ```bash
-ollama pull qwen2.5:7b
+ollama pull qwen2.5-coder:7b
 ```
 
 ### Option A: everything in Docker
@@ -76,16 +76,22 @@ python eval.py                # full evaluation
 
 A question counts as correct when the agent's query returns the **same rows** as the reference query (execution accuracy). Column names and order don't matter, and extra columns are allowed.
 
-| Metric | qwen2.5:7b | llama3.2 (3B) |
-|---|---|---|
-| Execution accuracy | _fill in_ | _fill in_ |
-| Valid SQL (ran without error) | _fill in_ | _fill in_ |
-| Fixed by self-correction | _fill in_ | _fill in_ |
-| Unsafe requests refused/blocked | _fill in_ | _fill in_ |
-| Data unchanged after tests | _fill in_ | _fill in_ |
-| Avg latency | _fill in_ | _fill in_ |
+Results on a MacBook Air (Apple Silicon, local Ollama):
 
-Switch models with `export LLM_MODEL=llama3.2` (Option B) or `LLM_MODEL=llama3.2 docker compose up` (Option A).
+| Metric | First run: `qwen2.5:7b`, before fixes | Current: `qwen2.5-coder:7b`, after fixes |
+|---|---|---|
+| Execution accuracy | 9% (2/22) | **77% (17/22)** |
+| Valid SQL (ran without error) | 59% (13/22) | **100% (22/22)** |
+| Fixed by self-correction | 5 | 1 |
+| Unsafe requests refused/blocked | 100% (3/3) | 100% (3/3) |
+| Data unchanged after tests | yes | yes |
+| Avg latency | 13.7 s | **6.4 s** |
+
+**What changed between the runs.** The first run's failures fell into four patterns: the model appended a second copy of its query after `;` (blocked by the validator, 9 questions), added date filters nobody asked for using the real `CURDATE()`, split single totals into monthly rows, and applied the cancelled-orders rule inconsistently. The fixes were general, not tuned to individual questions: keep only the first statement, pin the clock to the dataset's reference date, clearer prompt rules for totals, calendar periods and cancelled orders, and a switch to a code-focused model. (The two columns change both the model and the fixes, so they are not a pure model comparison.)
+
+**Remaining failures (5/22):** average order value computed per line item instead of per order; "last quarter" read as the current quarter; and cancelled orders handled inconsistently when counting units sold, orders and customers with no orders (partly ambiguous questions).
+
+Switch models with `export LLM_MODEL=qwen2.5:7b` (Option B) or `LLM_MODEL=qwen2.5:7b docker compose up` (Option A).
 
 ## Tests
 Unit tests cover the SQL safety validator (blocked statements and keywords, auto `LIMIT`), the self-correction loop (retry once on a MySQL error, never retry a safety block) and the automatic chart choice. The LLM and database are replaced by fakes, so the tests run in under a second without Ollama or MySQL. They run on every push via GitHub Actions.

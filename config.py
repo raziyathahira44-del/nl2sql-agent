@@ -8,7 +8,7 @@ DB_NAME = os.getenv("DB_NAME", "shop")
 DB_USER = os.getenv("DB_USER", "reader")            # SELECT-only user, never root
 DB_PASSWORD = os.getenv("DB_PASSWORD", "reader_pass")
 
-LLM_MODEL = os.getenv("LLM_MODEL", "qwen2.5:7b")
+LLM_MODEL = os.getenv("LLM_MODEL", "qwen2.5-coder:7b")   # best result in eval.py, see README
 # The Ollama client also reads OLLAMA_HOST (set to http://host.docker.internal:11434 inside Docker)
 
 MAX_ROWS = int(os.getenv("MAX_ROWS", "200"))               # LIMIT added when the query has none

@@ -23,7 +23,7 @@ services:
       DB_PORT: 3306
       DB_USER: reader
       DB_PASSWORD: reader_pass
-      LLM_MODEL: ${LLM_MODEL:-qwen2.5:7b}
+      LLM_MODEL: ${LLM_MODEL:-qwen2.5-coder:7b}
       OLLAMA_HOST: http://host.docker.internal:11434   # Ollama runs on the Mac (uses the GPU)
     depends_on:
       db:
