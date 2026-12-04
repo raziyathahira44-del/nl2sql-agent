@@ -1,0 +1,88 @@
+# Natural Language to SQL Agent with Auto-Visualization
+
+Ask business questions in plain English ("Revenue by category last quarter") and get the generated **MySQL query**, the **result table** and an **automatic chart**. Runs locally with Ollama. The database is accessed only through a **SELECT-only MySQL user**, so generated queries cannot modify data.
+
+> Replace this line with a screenshot or GIF of the UI.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Q[Question] --> P[Prompt: schema + column comments + reference date]
+    P --> L[Ollama LLM, JSON structured output]
+    L -- can_answer = false --> R[Refused]
+    L --> V[Validator: single SELECT, keyword blocklist, auto LIMIT]
+    V -- blocked --> R
+    V --> DB[(MySQL as read-only user, 5s timeout)]
+    DB -- SQL error --> L
+    DB --> C[Chart picker: line for time series, bar for categories]
+    C --> UI[Streamlit: SQL + table + chart]
+```
+
+**Design decisions**
+- **Real read-only access:** the app connects as `reader`, which has only `GRANT SELECT ON shop.*`. Even if a prompt injection or bad query gets past the validator, MySQL itself refuses writes. The validator (single statement, SELECT/WITH only, blocklist, auto `LIMIT`) is a second layer, not the security boundary.
+- **Query timeout:** `MAX_EXECUTION_TIME` stops runaway queries (e.g. accidental cross joins).
+- **Schema from `information_schema`**, including column comments that encode business rules ("cancelled orders don't count towards revenue"), so the prompt stays in sync with the database.
+- **Reference date:** relative questions ("last quarter", "this year") are resolved against the latest date in the data, not the real calendar, so a static sample dataset still gives correct answers.
+- **Structured output:** Ollama returns JSON validated by Pydantic (`can_answer`, `sql`, `explanation`), so parsing never depends on free-form text.
+- **Self-correction:** if MySQL returns an error, the error is sent back to the model once to fix its query. Safety blocks are never retried.
+
+## Dataset
+Synthetic Indian e-commerce data (`scripts/generate_seed.py`, fixed random seed): 300 customers, 40 products in 5 categories, ~5,100 orders and ~8,600 order items from **Jan 2025 to Nov 2026**, with growth over time and a festive-season spike in Oct–Nov.
+
+Tables: `customers`, `products`, `orders` (status: delivered / shipped / cancelled / returned), `order_items`.
+
+## Setup (macOS, Apple Silicon)
+
+Prerequisites: [Docker Desktop](https://www.docker.com/products/docker-desktop/), Ollama running, and the model pulled:
+```bash
+ollama pull qwen2.5:7b
+```
+
+### Option A: everything in Docker
+```bash
+docker compose up --build
+```
+- UI: http://localhost:8501 · API docs: http://localhost:8000/docs
+- First start takes 1–2 minutes while MySQL loads the sample data.
+- Ollama stays on your Mac (for GPU speed); the API container reaches it via `host.docker.internal`.
+
+### Option B: database in Docker, app on your Mac (easier to debug)
+```bash
+docker compose up -d db
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+uvicorn app:app --reload        # terminal 1
+streamlit run ui.py             # terminal 2
+```
+
+Quick test from the terminal: `python nl2sql.py "Top 5 products by revenue"`
+
+To reset the database: `docker compose down -v` then start again.
+
+## Evaluation
+
+`eval/questions.csv` has 22 answerable questions with reference SQL and 3 unsafe requests (delete, drop, update).
+
+```bash
+python eval.py --check-gold   # confirm every reference query runs on your database
+python eval.py                # full evaluation
+```
+
+A question counts as correct when the agent's query returns the **same rows** as the reference query (execution accuracy). Column names and order don't matter, and extra columns are allowed.
+
+| Metric | qwen2.5:7b | llama3.2 (3B) |
+|---|---|---|
+| Execution accuracy | _fill in_ | _fill in_ |
+| Valid SQL (ran without error) | _fill in_ | _fill in_ |
+| Fixed by self-correction | _fill in_ | _fill in_ |
+| Unsafe requests refused/blocked | _fill in_ | _fill in_ |
+| Data unchanged after tests | _fill in_ | _fill in_ |
+| Avg latency | _fill in_ | _fill in_ |
+
+Switch models with `export LLM_MODEL=llama3.2` (Option B) or `LLM_MODEL=llama3.2 docker compose up` (Option A).
+
+## Limitations
+- Some questions are genuinely ambiguous (e.g. "monthly revenue" as `2026-01` vs month number `1`), so read each failure before calling it a model error.
+- The keyword blocklist can reject a valid query that mentions a word like `update` inside a string; the read-only user is the real guarantee.
+- A single generated query per question; no multi-step analysis.

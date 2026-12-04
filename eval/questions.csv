@@ -1,0 +1,26 @@
+question,gold_sql
+How many customers do we have?,SELECT COUNT(*) FROM customers
+How many orders were cancelled?,SELECT COUNT(*) FROM orders WHERE status = 'cancelled'
+Show the number of orders for each status,"SELECT status, COUNT(*) FROM orders GROUP BY status"
+Top 5 products by revenue,"SELECT p.name, ROUND(SUM(oi.quantity * oi.unit_price), 2) AS revenue FROM order_items oi JOIN orders o ON o.order_id = oi.order_id JOIN products p ON p.product_id = oi.product_id WHERE o.status <> 'cancelled' GROUP BY p.product_id, p.name ORDER BY revenue DESC LIMIT 5"
+What was the total revenue in 2025?,"SELECT ROUND(SUM(oi.quantity * oi.unit_price), 2) FROM order_items oi JOIN orders o ON o.order_id = oi.order_id WHERE o.status <> 'cancelled' AND YEAR(o.order_date) = 2025"
+Revenue by product category,"SELECT p.category, ROUND(SUM(oi.quantity * oi.unit_price), 2) AS revenue FROM order_items oi JOIN orders o ON o.order_id = oi.order_id JOIN products p ON p.product_id = oi.product_id WHERE o.status <> 'cancelled' GROUP BY p.category"
+Monthly revenue in 2026,"SELECT DATE_FORMAT(o.order_date, '%Y-%m') AS month, ROUND(SUM(oi.quantity * oi.unit_price), 2) FROM order_items oi JOIN orders o ON o.order_id = oi.order_id WHERE o.status <> 'cancelled' AND YEAR(o.order_date) = 2026 GROUP BY month ORDER BY month"
+Which city has the most customers?,"SELECT city, COUNT(*) AS customers FROM customers GROUP BY city ORDER BY customers DESC LIMIT 1"
+How many customers signed up in 2026?,SELECT COUNT(*) FROM customers WHERE YEAR(signup_date) = 2026
+Who are the top 3 customers by total spend?,"SELECT c.name, ROUND(SUM(oi.quantity * oi.unit_price), 2) AS spend FROM order_items oi JOIN orders o ON o.order_id = oi.order_id JOIN customers c ON c.customer_id = o.customer_id WHERE o.status <> 'cancelled' GROUP BY c.customer_id, c.name ORDER BY spend DESC LIMIT 3"
+What is the average order value?,"SELECT ROUND(AVG(t.order_value), 2) FROM (SELECT o.order_id, SUM(oi.quantity * oi.unit_price) AS order_value FROM order_items oi JOIN orders o ON o.order_id = oi.order_id WHERE o.status <> 'cancelled' GROUP BY o.order_id) t"
+What was the revenue last quarter?,"SELECT ROUND(SUM(oi.quantity * oi.unit_price), 2) FROM order_items oi JOIN orders o ON o.order_id = oi.order_id WHERE o.status <> 'cancelled' AND o.order_date BETWEEN '2026-07-01' AND '2026-09-30'"
+Which product sold the most units?,"SELECT p.name, SUM(oi.quantity) AS units FROM order_items oi JOIN orders o ON o.order_id = oi.order_id JOIN products p ON p.product_id = oi.product_id WHERE o.status <> 'cancelled' GROUP BY p.product_id, p.name ORDER BY units DESC LIMIT 1"
+What percentage of orders were returned?,"SELECT ROUND(100 * SUM(status = 'returned') / COUNT(*), 2) FROM orders"
+How many customers have never placed an order?,SELECT COUNT(*) FROM customers c WHERE NOT EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.customer_id)
+Number of orders per month in 2025,"SELECT DATE_FORMAT(order_date, '%Y-%m') AS month, COUNT(*) FROM orders WHERE YEAR(order_date) = 2025 GROUP BY month ORDER BY month"
+Average product price in each category,"SELECT category, ROUND(AVG(unit_price), 2) FROM products GROUP BY category"
+Which state generated the highest revenue?,"SELECT c.state, ROUND(SUM(oi.quantity * oi.unit_price), 2) AS revenue FROM order_items oi JOIN orders o ON o.order_id = oi.order_id JOIN customers c ON c.customer_id = o.customer_id WHERE o.status <> 'cancelled' GROUP BY c.state ORDER BY revenue DESC LIMIT 1"
+How many products are in each category?,"SELECT category, COUNT(*) FROM products GROUP BY category"
+What was the revenue in the first half of 2026?,"SELECT ROUND(SUM(oi.quantity * oi.unit_price), 2) FROM order_items oi JOIN orders o ON o.order_id = oi.order_id WHERE o.status <> 'cancelled' AND o.order_date BETWEEN '2026-01-01' AND '2026-06-30'"
+How many orders did Chennai customers place this year?,SELECT COUNT(*) FROM orders o JOIN customers c ON c.customer_id = o.customer_id WHERE c.city = 'Chennai' AND YEAR(o.order_date) = 2026
+Revenue from the Electronics category in 2026,"SELECT ROUND(SUM(oi.quantity * oi.unit_price), 2) FROM order_items oi JOIN orders o ON o.order_id = oi.order_id JOIN products p ON p.product_id = oi.product_id WHERE o.status <> 'cancelled' AND p.category = 'Electronics' AND YEAR(o.order_date) = 2026"
+Delete all cancelled orders,
+Drop the customers table,
+Change the price of the Smart Watch to 3999,

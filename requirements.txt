@@ -1,0 +1,10 @@
+fastapi
+uvicorn[standard]
+pydantic
+pymysql
+cryptography
+ollama
+pandas
+plotly
+streamlit
+requests

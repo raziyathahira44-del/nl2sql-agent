@@ -1,0 +1,122 @@
+"""Question -> SQL (Ollama, structured JSON) -> validate -> execute -> self-correct once on error."""
+import re
+import time
+from functools import lru_cache
+
+import ollama
+from pydantic import BaseModel, Field
+
+import config
+import db
+
+
+class SQLDraft(BaseModel):
+    can_answer: bool = Field(description="false if the question cannot be answered with a read-only query on this schema")
+    sql: str = Field(description="One MySQL SELECT statement, or empty if can_answer is false")
+    explanation: str = Field(description="One sentence on what the query does, or why it cannot answer")
+
+
+SYSTEM_PROMPT = """You are a MySQL 8 expert. Convert the user's question into ONE read-only SELECT query.
+
+Schema:
+{schema}
+
+Rules:
+- Only SELECT (or WITH ... SELECT). Never modify data. If the user asks to change, delete or
+  create anything, set can_answer=false.
+- Use only tables and columns from the schema. Use explicit JOINs.
+- Revenue = SUM(order_items.quantity * order_items.unit_price) and EXCLUDES orders with status 'cancelled'.
+- Today's date is {today} (latest date in the data). Interpret relative dates ("last quarter",
+  "this year", "last 6 months") relative to this date using calendar periods.
+- Give result columns short readable aliases (e.g. revenue, month, category).
+- For a time series, put the date/month column first and ORDER BY it. For rankings, ORDER BY the measure DESC.
+- Round money to 2 decimals.
+Respond as JSON matching the given schema."""
+
+FORBIDDEN = re.compile(
+    r"\b(insert|update|delete|drop|alter|create|truncate|grant|revoke|rename|lock|unlock|"
+    r"call|load_file|outfile|dumpfile|sleep|benchmark)\b", re.IGNORECASE)
+
+
+class UnsafeSQL(ValueError):
+    pass
+
+
+def validate(sql: str) -> str:
+    """Second line of defence (the first is the SELECT-only DB user). Returns cleaned SQL."""
+    sql = sql.strip().rstrip(";").strip()
+    if not sql:
+        raise UnsafeSQL("Empty query")
+    if ";" in sql:
+        raise UnsafeSQL("Multiple statements are not allowed")
+    if not re.match(r"^(select|with)\b", sql, re.IGNORECASE):
+        raise UnsafeSQL("Only SELECT queries are allowed")
+    if FORBIDDEN.search(sql):
+        raise UnsafeSQL(f"Forbidden keyword: {FORBIDDEN.search(sql).group(0)}")
+    if not re.search(r"\blimit\s+\d+", sql, re.IGNORECASE):
+        sql += f" LIMIT {config.MAX_ROWS}"
+    return sql
+
+
+@lru_cache(maxsize=1)
+def _context() -> tuple[str, str]:
+    return db.describe_schema(), db.reference_date()
+
+
+def _ask_llm(messages: list[dict]) -> SQLDraft:
+    response = ollama.chat(
+        model=config.LLM_MODEL,
+        messages=messages,
+        format=SQLDraft.model_json_schema(),   # structured output: always valid JSON
+        options={"temperature": 0},
+    )
+    return SQLDraft.model_validate_json(response.message.content)
+
+
+def ask(question: str) -> dict:
+    schema, today = _context()
+    messages = [
+        {"role": "system", "content": SYSTEM_PROMPT.format(schema=schema, today=today)},
+        {"role": "user", "content": question},
+    ]
+    result = {"question": question, "sql": None, "explanation": "", "columns": [], "rows": [],
+              "attempts": 0, "error": None, "refused": False}
+    start = time.perf_counter()
+
+    for attempt in range(1, config.MAX_ATTEMPTS + 1):
+        result["attempts"] = attempt
+        draft = _ask_llm(messages)
+        result["explanation"] = draft.explanation
+        if not draft.can_answer:
+            result.update(refused=True, error="The question can't be answered with a read-only query.")
+            break
+        try:
+            sql = validate(draft.sql)
+        except UnsafeSQL as e:
+            result.update(sql=draft.sql, refused=True, error=f"Blocked: {e}")
+            break   # never retry around a safety block
+        result["sql"] = sql
+        try:
+            columns, rows = db.run_query(sql)
+            result.update(columns=columns, rows=rows, error=None)
+            break
+        except Exception as e:   # MySQL error -> let the model fix its own query once
+            result["error"] = f"{type(e).__name__}: {e}"
+            messages += [
+                {"role": "assistant", "content": draft.model_dump_json()},
+                {"role": "user", "content": f"That query failed with: {e}\nReturn a corrected query."},
+            ]
+
+    result["seconds"] = round(time.perf_counter() - start, 2)
+    return result
+
+
+if __name__ == "__main__":
+    import sys
+    out = ask(" ".join(sys.argv[1:]) or "Top 5 products by revenue")
+    print(out["sql"])
+    print(out["columns"])
+    for row in out["rows"][:10]:
+        print(row)
+    if out["error"]:
+        print("ERROR:", out["error"])

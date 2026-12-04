@@ -1,0 +1,45 @@
+services:
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-change_me_root}
+      MYSQL_DATABASE: shop
+    volumes:
+      - ./db/init:/docker-entrypoint-initdb.d:ro   # schema, read-only user, sample data
+      - mysql_data:/var/lib/mysql
+    ports:
+      - "3307:3306"            # 3307 on your Mac, so it won't clash with a local MySQL
+    healthcheck:
+      # Passes only once the read-only user and the sample data exist
+      test: ["CMD", "mysql", "-h", "127.0.0.1", "-ureader", "-preader_pass", "-e", "SELECT 1 FROM shop.order_items LIMIT 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  api:
+    build: .
+    environment:
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_USER: reader
+      DB_PASSWORD: reader_pass
+      LLM_MODEL: ${LLM_MODEL:-qwen2.5:7b}
+      OLLAMA_HOST: http://host.docker.internal:11434   # Ollama runs on the Mac (uses the GPU)
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+
+  ui:
+    build: .
+    command: ["streamlit", "run", "ui.py", "--server.port", "8501", "--server.address", "0.0.0.0"]
+    environment:
+      API_URL: http://api:8000
+    depends_on:
+      - api
+    ports:
+      - "8501:8501"
+
+volumes:
+  mysql_data:
