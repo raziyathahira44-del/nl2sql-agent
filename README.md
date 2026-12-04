@@ -4,7 +4,9 @@
 
 Ask business questions in plain English ("Revenue by category last quarter") and get the generated **MySQL query**, the **result table** and an **automatic chart**. Runs locally with Ollama. The database is accessed only through a **SELECT-only MySQL user**, so generated queries cannot modify data.
 
-> Replace this line with a screenshot or GIF of the UI.
+| "Top 5 products by revenue" → bar chart | "Monthly revenue in 2026" → line chart |
+|---|---|
+| ![Top 5 products by revenue as a bar chart with the result table](docs/top-products-bar-chart.png) | ![Monthly revenue in 2026 as a line chart, showing the Oct–Nov festive spike](docs/monthly-revenue-line-chart.png) |
 
 ## Architecture
 
