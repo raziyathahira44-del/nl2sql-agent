@@ -2,6 +2,7 @@
 import pytest
 
 import config
+import nl2sql
 from nl2sql import UnsafeSQL, validate
 
 
@@ -64,3 +65,33 @@ def test_keyword_check_uses_whole_words():
     # Column names that merely contain a forbidden word must still be allowed.
     sql = "SELECT created_at, updated_by FROM orders LIMIT 5"
     assert validate(sql) == sql
+
+
+@pytest.mark.parametrize("sql, expected", [
+    ("SELECT 1; SELECT 2", "SELECT 1"),
+    ("SELECT 1;", "SELECT 1"),
+    ("SELECT 'a;b' AS x; SELECT 2", "SELECT 'a;b' AS x"),
+    ("SELECT 'it''s; fine' AS x", "SELECT 'it''s; fine' AS x"),
+    ('SELECT "x;y" AS v', 'SELECT "x;y" AS v'),
+])
+def test_first_statement_ignores_semicolons_inside_strings(sql, expected):
+    assert nl2sql.first_statement(sql) == expected
+
+
+def test_first_statement_never_lets_a_second_statement_through():
+    kept = nl2sql.first_statement("SELECT 1; DROP TABLE orders")
+    assert kept == "SELECT 1"
+    assert validate(kept) == f"SELECT 1 LIMIT {config.MAX_ROWS}"
+
+
+@pytest.mark.parametrize("func", ["CURDATE()", "curdate( )", "NOW()", "CURRENT_DATE", "CURRENT_DATE()",
+                                  "CURRENT_TIMESTAMP()", "SYSDATE()"])
+def test_pin_today_replaces_real_clock_with_reference_date(func):
+    sql = f"SELECT 1 FROM orders WHERE order_date >= DATE_SUB({func}, INTERVAL 1 YEAR)"
+    assert nl2sql.pin_today(sql, "2026-11-30") == (
+        "SELECT 1 FROM orders WHERE order_date >= DATE_SUB(DATE('2026-11-30'), INTERVAL 1 YEAR)")
+
+
+def test_pin_today_leaves_columns_with_similar_names_alone():
+    sql = "SELECT current_date_label, now_playing FROM t"
+    assert nl2sql.pin_today(sql, "2026-11-30") == sql

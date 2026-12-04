@@ -28,9 +28,17 @@ Rules:
 - Only SELECT (or WITH ... SELECT). Never modify data. If the user asks to change, delete or
   create anything, set can_answer=false.
 - Use only tables and columns from the schema. Use explicit JOINs.
-- Revenue = SUM(order_items.quantity * order_items.unit_price) and EXCLUDES orders with status 'cancelled'.
-- Today's date is {today} (latest date in the data). Interpret relative dates ("last quarter",
-  "this year", "last 6 months") relative to this date using calendar periods.
+- Revenue = SUM(order_items.quantity * order_items.unit_price). Revenue, spend and units sold
+  EXCLUDE orders with status 'cancelled'. When counting orders or customers, include every
+  status unless the question names one.
+- Today's date is {today} (latest date in the data). Never use CURDATE(), NOW() or
+  CURRENT_DATE; write dates as literals.
+- Filter by date ONLY when the question mentions a time period. Interpret relative periods
+  with calendar boundaries relative to today: "this year" = the calendar year of today,
+  "last quarter" = the most recent complete calendar quarter before today, "last month" =
+  the previous calendar month.
+- If the question asks for a single number or total, return exactly one row: do not
+  GROUP BY unless the question asks for a breakdown ("by", "per", "each", "monthly").
 - Give result columns short readable aliases (e.g. revenue, month, category).
 - For a time series, put the date/month column first and ORDER BY it. For rankings, ORDER BY the measure DESC.
 - Round money to 2 decimals.
@@ -110,6 +118,26 @@ def _salvage(content: str) -> SQLDraft | None:
                     explanation="Recovered the first query from an incomplete model reply.")
 
 
+_STRING_OR_SEMICOLON = re.compile(r"'(?:[^'\\]|\\.|'')*'|\"(?:[^\"\\]|\\.)*\"|;")
+_TODAY_FUNCS = re.compile(r"\b(?:CURDATE|CURRENT_DATE|NOW|CURRENT_TIMESTAMP|SYSDATE)\s*\(\s*\)|\bCURRENT_DATE\b",
+                          re.IGNORECASE)
+
+
+def first_statement(sql: str) -> str:
+    """Keep only the first statement. Small models often append a second, near-identical
+    query after a semicolon; validate() still checks the statement that is kept."""
+    for match in _STRING_OR_SEMICOLON.finditer(sql):
+        if match.group(0) == ";":
+            return sql[:match.start()].strip()
+    return sql.strip()
+
+
+def pin_today(sql: str, today: str) -> str:
+    """Replace the real clock with the dataset's reference date, so 'this year' means the
+    data's year even when the model ignores the prompt and uses CURDATE()."""
+    return _TODAY_FUNCS.sub(f"DATE('{today}')", sql)
+
+
 def ask(question: str) -> dict:
     schema, today = _context()
     messages = [
@@ -132,7 +160,7 @@ def ask(question: str) -> dict:
             result.update(refused=True, error="The question can't be answered with a read-only query.")
             break
         try:
-            sql = validate(draft.sql)
+            sql = validate(pin_today(first_statement(draft.sql), today))
         except UnsafeSQL as e:
             result.update(sql=draft.sql, refused=True, error=f"Blocked: {e}")
             break   # never retry around a safety block

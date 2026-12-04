@@ -30,6 +30,7 @@ flowchart LR
 - **Reference date:** relative questions ("last quarter", "this year") are resolved against the latest date in the data, not the real calendar, so a static sample dataset still gives correct answers.
 - **Structured output:** Ollama returns JSON validated by Pydantic (`can_answer`, `sql`, `explanation`), so parsing never depends on free-form text.
 - **Self-correction:** if MySQL returns an error, the error is sent back to the model once to fix its query. Safety blocks are never retried.
+- **Output clean-up found through evaluation:** the first eval run showed `qwen2.5:7b` often appends a second copy of its query after a `;` and uses `CURDATE()` instead of the dataset's date. The app now keeps only the first statement (the validator still checks it) and replaces the real clock with the reference date. A cut-off reply is salvaged the same way, and every model call has a token cap and a timeout.
 
 ## Dataset
 Synthetic Indian e-commerce data (`scripts/generate_seed.py`, fixed random seed): 300 customers, 40 products in 5 categories, ~5,100 orders and ~8,600 order items from **Jan 2025 to Nov 2026**, with growth over time and a festive-season spike in Oct–Nov.

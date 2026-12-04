@@ -110,3 +110,16 @@ def test_llm_failure_returns_clear_error_instead_of_crashing(fake_env, monkeypat
     assert "TimeoutError" in result["error"]
     assert result["sql"] is None
     assert calls["db"] == []
+
+
+def test_duplicate_statement_and_real_clock_are_cleaned_before_running(fake_env):
+    calls, drafts, db_results = fake_env
+    drafts.append(draft("SELECT COUNT(*) AS n FROM orders WHERE YEAR(order_date) = YEAR(CURDATE()); "
+                        "SELECT COUNT(*) AS n FROM orders"))
+    db_results.append((["n"], [(10,)]))
+
+    result = nl2sql.ask("How many orders this year?")
+
+    assert result["error"] is None
+    assert calls["db"] == [
+        "SELECT COUNT(*) AS n FROM orders WHERE YEAR(order_date) = YEAR(DATE('2026-11-30')) LIMIT 200"]
