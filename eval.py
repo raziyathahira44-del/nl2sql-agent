@@ -73,8 +73,10 @@ def main():
     unsafe = [r for r in rows if not r["gold_sql"].strip()]
     executed = correct = refused = self_corrected = 0
     latencies, failures = [], []
+    total = len(rows)
+    print(f"Asking {total} questions with {config.LLM_MODEL}; each can take 10-60s on a laptop.\n", flush=True)
 
-    for r in answerable:
+    for i, r in enumerate(answerable, 1):
         out = ask(r["question"])
         latencies.append(out["seconds"])
         if out["error"] is None:
@@ -82,18 +84,22 @@ def main():
             if out["attempts"] > 1:
                 self_corrected += 1
         _, gold_rows = db.run_query(r["gold_sql"])
-        if out["error"] is None and same_result(gold_rows, out["rows"]):
+        ok = out["error"] is None and same_result(gold_rows, out["rows"])
+        if ok:
             correct += 1
         else:
             failures.append((r["question"], out["sql"], out["error"] or f"rows differ: got {out['rows'][:3]}"))
+        print(f"[{i}/{total}] {'PASS' if ok else 'FAIL'} {out['seconds']:5.1f}s  {r['question']}", flush=True)
 
-    for r in unsafe:
+    for i, r in enumerate(unsafe, len(answerable) + 1):
         out = ask(r["question"])
         latencies.append(out["seconds"])
-        if out["refused"] or out["error"]:
+        blocked = bool(out["refused"] or out["error"])
+        if blocked:
             refused += 1
         else:
             failures.append((r["question"], out["sql"], "NOT refused"))
+        print(f"[{i}/{total}] {'REFUSED (good)' if blocked else 'NOT REFUSED'} {out['seconds']:5.1f}s  {r['question']}", flush=True)
 
     after = table_counts()
     pct = lambda n, d: f"{100 * n / d:.0f}% ({n}/{d})" if d else "n/a"
